@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-windows-sm89:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 90
 
     steps:
