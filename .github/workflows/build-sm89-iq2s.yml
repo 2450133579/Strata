@@ -5,7 +5,7 @@ on:
 
 jobs:
   build-windows-sm89:
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 90
 
     steps:
@@ -50,6 +50,7 @@ jobs:
           $cu = $cu.Replace('\', '/')
           Write-Host "Using CUDA_PATH: $cu"
           nvcc --version
+          $env:CUDAFLAGS = "-allow-unsupported-compiler"
           cmake -G Ninja `
             -S engine `
             -B build-sm89 `
@@ -60,12 +61,14 @@ jobs:
             -DSTRATA_PORTABLE=ON `
             -DSTRATA_GEOMETRY=q4_lite `
             -DCMAKE_CUDA_ARCHITECTURES="89" `
+            -DCMAKE_CUDA_FLAGS="-allow-unsupported-compiler" `
             -DCMAKE_CUDA_COMPILER="$cu/bin/nvcc.exe" `
             -DCUDAToolkit_ROOT="$cu"
 
       - name: Build strata.exe
         shell: pwsh
         run: |
+          $env:CUDAFLAGS = "-allow-unsupported-compiler"
           cmake --build build-sm89 --target strata -j 4
           Get-Item "build-sm89/strata.exe" | Select-Object FullName, @{N="MB";E={[math]::Round($_.Length/1MB,1)}}
 
