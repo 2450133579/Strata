@@ -1,0 +1,77 @@
+name: Build Strata sm_89 Q4-Lite (IQ2_S Down Patch)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-sm89:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Strata
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Patch STRATA_D_FMTS to add X(22) (IQ2_S down kernel)
+        shell: python
+        run: |
+          from pathlib import Path
+          p = Path("engine/src/kernels/cuda/iq_kernels.cu")
+          src = p.read_text(encoding="utf-8")
+          old = "#define STRATA_D_FMTS(X) X(18) X(20) X(21) X(23)"
+          new = "#define STRATA_D_FMTS(X) X(18) X(20) X(21) X(22) X(23)"
+          count = src.count(old)
+          assert count >= 1, "STRATA_D_FMTS pattern not found!"
+          patched = src.replace(old, new)
+          p.write_text(patched, encoding="utf-8")
+          print(f"Patched {count} STRATA_D_FMTS definition(s) in {p}")
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Ninja
+        shell: pwsh
+        run: pip install ninja
+
+      - name: Install CUDA 13.0 Toolkit
+        uses: Jimver/cuda-toolkit@v0.2.36
+        id: cuda
+        with:
+          cuda: '13.0.0'
+
+      - name: Configure CMake (q4_lite + sm_89 RTX 4060)
+        shell: pwsh
+        run: |
+          $cu = if ($env:CUDA_PATH) { $env:CUDA_PATH } elseif ("${{ steps.cuda.outputs.cuda_path }}") { "${{ steps.cuda.outputs.cuda_path }}" } else { Split-Path (Split-Path (Get-Command nvcc.exe).Source) }
+          $cu = $cu.Replace('\', '/')
+          Write-Host "Using CUDA_PATH: $cu"
+          nvcc --version
+          cmake -G Ninja `
+            -S engine `
+            -B build-sm89 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DSTRATA_ENABLE_CUDA=ON `
+            -DSTRATA_NATIVE_EXPERTS=ON `
+            -DSTRATA_BUILD_TESTS=OFF `
+            -DSTRATA_PORTABLE=ON `
+            -DSTRATA_GEOMETRY=q4_lite `
+            -DCMAKE_CUDA_ARCHITECTURES="89" `
+            -DCMAKE_CUDA_COMPILER="$cu/bin/nvcc.exe" `
+            -DCUDAToolkit_ROOT="$cu"
+
+      - name: Build strata.exe
+        shell: pwsh
+        run: |
+          cmake --build build-sm89 --target strata -j 4
+          Get-Item "build-sm89/strata.exe" | Select-Object FullName, @{N="MB";E={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload strata.exe Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-sm89-q4lite-iq2s
+          path: build-sm89/strata.exe
+          retention-days: 14
